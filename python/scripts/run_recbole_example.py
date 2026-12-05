@@ -20,7 +20,6 @@ if str(PYTHON_DIR) not in sys.path:
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-
 def resolve_model(name: str):
     if name == "LightGCNAdaptive":
         from model.lightgcn_adaptive import LightGCNAdaptive
@@ -31,7 +30,6 @@ def resolve_model(name: str):
 
         return LightGCNSide
     return name
-
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run a RecBole experiment under the Group 5 base protocol.")
@@ -67,7 +65,6 @@ def main() -> None:
     elapsed = time.time() - started
     print(f"Finished {args.model} on {args.dataset} (seed={args.seed}) in {elapsed:.1f}s")
     print("Result:", result)
-
 
 if __name__ == "__main__":
     main()

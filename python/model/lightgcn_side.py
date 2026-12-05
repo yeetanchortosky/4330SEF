@@ -15,7 +15,6 @@ import torch
 import torch.nn as nn
 from recbole.model.general_recommender.lightgcn import LightGCN
 
-
 class LightGCNSide(LightGCN):
     def __init__(self, config, dataset):
         super().__init__(config, dataset)

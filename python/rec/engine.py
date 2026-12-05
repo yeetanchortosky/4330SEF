@@ -1,9 +1,3 @@
-"""LightGCN, BPR, NGCF-lite, genre fusion, and ItemKNN.
-
-Direct port of src/lib/rec/engine.ts. Arrays stay float32 so a run on the
-same seed follows the browser trainer.
-"""
-
 from __future__ import annotations
 
 import math
@@ -15,7 +9,6 @@ from .data import DATA
 
 F32 = np.float32
 I32 = np.int32
-
 
 def default_config() -> dict[str, Any]:
     return {
@@ -30,21 +23,17 @@ def default_config() -> dict[str, Any]:
         "seed": 2020,
     }
 
-
 def _i32(value: int) -> int:
     value &= 0xFFFFFFFF
     if value >= 0x80000000:
         value -= 0x100000000
     return value
 
-
 def _u32(value: int) -> int:
     return value & 0xFFFFFFFF
 
-
 def _imul(left: int, right: int) -> int:
     return _i32(_u32(left) * _u32(right))
-
 
 def mulberry32(seed: int):
     state = _u32(seed)
@@ -60,16 +49,13 @@ def mulberry32(seed: int):
 
     return rng
 
-
 def _xavier(arr: np.ndarray, fan: int, rng) -> None:
     limit = math.sqrt(6 / (fan + fan))
     for index in range(arr.size):
         arr.ravel()[index] = F32((rng() * 2 - 1) * limit)
 
-
 def _empty(n: int) -> np.ndarray:
     return np.zeros(n, dtype=F32)
-
 
 def _softmax(raw: np.ndarray) -> np.ndarray:
     shifted = raw - float(raw.max()) if raw.size else raw
@@ -78,7 +64,6 @@ def _softmax(raw: np.ndarray) -> np.ndarray:
     if total == 0:
         return expo
     return (expo / F32(total)).astype(F32)
-
 
 class Session:
     def __init__(self, pack: dict[str, Any]):
@@ -92,7 +77,6 @@ class Session:
         self.epoch = 0
         self.metrics = None
         self._pack = pack
-
 
 def build_graph(data: dict, self_loops: bool) -> dict[str, Any]:
     n_u = len(data["users"])
@@ -149,7 +133,6 @@ def build_graph(data: dict, self_loops: bool) -> dict[str, Any]:
         "item_self": item_self,
     }
 
-
 def propagate(graph: dict, src_u: np.ndarray, src_i: np.ndarray, dst_u: np.ndarray, dst_i: np.ndarray, dim: int) -> None:
     dst_u.fill(0)
     dst_i.fill(0)
@@ -174,10 +157,8 @@ def propagate(graph: dict, src_u: np.ndarray, src_i: np.ndarray, dst_u: np.ndarr
             weight = F32(graph["item_w"][pointer])
             dst_i[base : base + dim] += weight * src_u[user_base : user_base + dim]
 
-
 def _make_adam(n: int) -> dict[str, Any]:
     return {"m": _empty(n), "v": _empty(n), "t": 0}
-
 
 def _adam_step(params: np.ndarray, grad: np.ndarray, adam: dict[str, Any], lr: float) -> None:
     adam["t"] += 1
@@ -192,7 +173,6 @@ def _adam_step(params: np.ndarray, grad: np.ndarray, adam: dict[str, Any], lr: f
     params -= F32(lr) * (moment / F32(bc1)) / (np.sqrt(velocity / F32(bc2)) + F32(1e-8))
     grad.fill(0)
 
-
 def _layer_weights(pack: dict) -> np.ndarray:
     layers = pack["layers"]
     weights = _empty(layers + 1)
@@ -204,7 +184,6 @@ def _layer_weights(pack: dict) -> np.ndarray:
     uniform = 1 / (layers + 1)
     weights[:] = uniform
     return weights
-
 
 def _materialize_items(pack: dict) -> None:
     pack["item_ego"][:] = pack["item_emb"]
@@ -222,7 +201,6 @@ def _materialize_items(pack: dict) -> None:
         for genre in genres:
             pack["item_ego"][base : base + dim] += F32(scale) * genre_w[np.arange(dim) * n_g + genre]
 
-
 def _apply_ngcf(ego: np.ndarray, neigh: np.ndarray, weight: np.ndarray, pre: np.ndarray, out: np.ndarray, count: int, dim: int) -> None:
     for index in range(count):
         base = index * dim
@@ -230,7 +208,6 @@ def _apply_ngcf(ego: np.ndarray, neigh: np.ndarray, weight: np.ndarray, pre: np.
         for row in range(dim):
             total = float(np.dot(weight[row * dim : (row + 1) * dim], pre[base : base + dim]))
             out[base + row] = total if total >= 0 else 0.2 * total
-
 
 def _forward(pack: dict) -> dict[str, list]:
     graph = pack["graph"]
@@ -261,7 +238,6 @@ def _forward(pack: dict) -> dict[str, list]:
             item_states.append(next_i)
     return {"Eu": user_states, "Ei": item_states, "preU": pre_u, "preI": pre_i}
 
-
 def _combine(pack: dict, fwd: dict, weights: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     final_u = _empty(pack["n_u"] * pack["dim"])
     final_i = _empty(pack["n_i"] * pack["dim"])
@@ -271,7 +247,6 @@ def _combine(pack: dict, fwd: dict, weights: np.ndarray) -> tuple[np.ndarray, np
         final_u += F32(alpha) * fwd["Eu"][layer]
         final_i += F32(alpha) * fwd["Ei"][layer]
     return final_u, final_i
-
 
 def _leaky_backward(out: np.ndarray, grad_out: np.ndarray, pre: np.ndarray, grad_pre: np.ndarray, weight: np.ndarray, grad_w: np.ndarray, dim: int) -> None:
     count = out.size // dim
@@ -284,7 +259,6 @@ def _leaky_backward(out: np.ndarray, grad_out: np.ndarray, pre: np.ndarray, grad
             for col in range(dim):
                 grad_pre[base + col] += weight[row * dim + col] * hidden[row]
                 grad_w[row * dim + col] += hidden[row] * pre[base + col]
-
 
 def _ngcf_backward(pack: dict, layer: int, fwd: dict, grad_out_u: np.ndarray, grad_out_i: np.ndarray, grad_prev_u: np.ndarray, grad_prev_i: np.ndarray) -> None:
     weight = pack["ngcf_w"][layer - 1]
@@ -305,7 +279,6 @@ def _ngcf_backward(pack: dict, layer: int, fwd: dict, grad_out_u: np.ndarray, gr
     propagate(pack["graph"], neigh_u, neigh_i, back_u, back_i, dim)
     grad_prev_u += back_u
     grad_prev_i += back_i
-
 
 def _backprop_layers(pack: dict, fwd: dict, weights: np.ndarray, grad_final_u: np.ndarray, grad_final_i: np.ndarray) -> np.ndarray:
     layers = pack["layers"]
@@ -339,7 +312,6 @@ def _backprop_layers(pack: dict, fwd: dict, weights: np.ndarray, grad_final_u: n
     pack["g_user"] += grad_u[0]
     return grad_i[0]
 
-
 def _sample_neg(pack: dict, user: int) -> int:
     n_i = pack["n_i"]
     seen = pack["seen"]
@@ -352,7 +324,6 @@ def _sample_neg(pack: dict, user: int) -> int:
         if not seen[user * n_i + item]:
             return item
     return 0
-
 
 def create_session(data: dict | None = None, cfg: dict | None = None) -> Session:
     data = DATA if data is None else data
@@ -432,7 +403,6 @@ def create_session(data: dict | None = None, cfg: dict | None = None) -> Session
         "metrics": None,
     }
     return Session(pack)
-
 
 def train_epoch(session: Session) -> float:
     pack = session._pack
@@ -518,10 +488,8 @@ def train_epoch(session: Session) -> float:
     session.epoch = pack["epoch"]
     return mean
 
-
 def _empty_slice() -> dict[str, float]:
     return {"recall": 0.0, "ndcg": 0.0, "hr": 0.0, "recall20": 0.0, "ndcg20": 0.0, "hr20": 0.0, "n": 0}
-
 
 def _add_slice(bucket: dict, at10: dict, at20: dict) -> None:
     bucket["n"] += 1
@@ -532,13 +500,11 @@ def _add_slice(bucket: dict, at10: dict, at20: dict) -> None:
     bucket["ndcg20"] += at20["ndcg"]
     bucket["hr20"] += at20["hit"]
 
-
 def _finish(bucket: dict) -> dict:
     count = bucket["n"]
     if not count:
         return bucket
     return {key: (value / count if key != "n" else count) for key, value in bucket.items()}
-
 
 def _topk(scores: np.ndarray, banned: np.ndarray, user: int, n_i: int, k: int) -> np.ndarray:
     order = np.arange(n_i)
@@ -549,7 +515,6 @@ def _topk(scores: np.ndarray, banned: np.ndarray, user: int, n_i: int, k: int) -
 
     ranked = sorted(order.tolist(), key=key)
     return np.asarray(ranked[:k], dtype=I32)
-
 
 def _rank_metrics(ranked: np.ndarray, relevant: set[int], k: int) -> dict[str, float]:
     hits = 0
@@ -565,7 +530,6 @@ def _rank_metrics(ranked: np.ndarray, relevant: set[int], k: int) -> dict[str, f
         "ndcg": dcg / idcg if idcg else 0.0,
         "hit": 1.0 if hits else 0.0,
     }
-
 
 def _knn_scores(pack: dict) -> np.ndarray:
     n_u = pack["n_u"]
@@ -584,7 +548,6 @@ def _knn_scores(pack: dict) -> np.ndarray:
         if items:
             scores[user] = similarity[items].sum(axis=0)
     return scores
-
 
 def _evaluate_pack(pack: dict) -> dict[str, Any]:
     _materialize_items(pack)
@@ -659,7 +622,6 @@ def _evaluate_pack(pack: dict) -> dict[str, Any]:
         "examples": examples,
     }
 
-
 def evaluate(session: Session) -> dict[str, Any]:
     pack = session._pack
     if pack["cfg"]["model"] != "knn":
@@ -671,7 +633,6 @@ def evaluate(session: Session) -> dict[str, Any]:
     session.recall = pack["recall"]
     session.epoch = pack["epoch"]
     return metrics
-
 
 def recommend_user(session: Session, user: int, k: int = 8) -> list[dict[str, float]]:
     pack = session._pack

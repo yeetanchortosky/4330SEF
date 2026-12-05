@@ -39,8 +39,23 @@ RUNS_COLUMNS = [
     "epoch",
 ]
 
-
 def load_slices(slices_path: Path) -> dict[str, set[int]]:
+    if slices_path.suffix.lower() == ".xlsx":
+        import openpyxl
+
+        wb = openpyxl.load_workbook(slices_path, read_only=True, data_only=True)
+        try:
+            cold_ids: set[int] = set()
+            zero_ids: set[int] = set()
+            for slice_type, internal_id, _raw_id, _count in wb["cold_slices"].iter_rows(min_row=2, values_only=True):
+                if slice_type == "cold_item":
+                    cold_ids.add(int(internal_id))
+                elif slice_type == "zero_train_item":
+                    zero_ids.add(int(internal_id))
+            return {"cold_item": cold_ids, "zero_item": zero_ids}
+        finally:
+            wb.close()
+
     with slices_path.open(encoding="utf-8") as handle:
         raw = json.load(handle)
     cold_ids = {int(entry["internal_id"]) for entry in raw.get("cold_items", [])}
@@ -49,7 +64,6 @@ def load_slices(slices_path: Path) -> dict[str, set[int]]:
         "cold_item": cold_ids,
         "zero_item": zero_ids,
     }
-
 
 def rank_metrics(ranked: np.ndarray, relevant: set[int], k: int) -> tuple[float, float, float]:
     if not relevant:
@@ -67,7 +81,6 @@ def rank_metrics(ranked: np.ndarray, relevant: set[int], k: int) -> tuple[float,
     hr = 1.0 if hits > 0 else 0.0
     return recall, ndcg, hr
 
-
 def evaluate_slices(
     checkpoint_path: Path,
     slices_path: Path,
@@ -77,7 +90,6 @@ def evaluate_slices(
     from recbole.quick_start import load_data_and_model
     from recbole.utils import init_seed
 
-    # Ensure deterministic evaluation matching config/base.yaml
     init_seed(2020, True)
     config, model, dataset, train_data, _valid_data, test_data = load_data_and_model(
         model_file=str(checkpoint_path),
@@ -89,7 +101,6 @@ def evaluate_slices(
     cold_set = slices["cold_item"]
     zero_set = slices["zero_item"]
 
-    # Build train history and test ground truth per internal user id
     train_inter = train_data.dataset.inter_feat
     train_uids = train_inter[dataset.uid_field].numpy()
     train_iids = train_inter[dataset.iid_field].numpy()
@@ -119,7 +130,7 @@ def evaluate_slices(
 
             for row_idx, uid in enumerate(batch_users):
                 row_scores = scores[row_idx]
-                row_scores[0] = -np.inf  # mask RecBole [PAD] item 0
+                row_scores[0] = -np.inf
                 seen = train_hist.get(uid, [])
                 if seen:
                     row_scores[seen] = -np.inf
@@ -174,7 +185,6 @@ def evaluate_slices(
     }
     return meta, summary
 
-
 def append_runs_csv(
     csv_path: Path,
     meta: dict[str, Any],
@@ -214,15 +224,14 @@ def append_runs_csv(
                 }
             )
 
-
 def main() -> None:
     parser = argparse.ArgumentParser(description="Evaluate a RecBole checkpoint on cold-item slices.")
     parser.add_argument("--checkpoint", required=True, type=Path, help="Path to saved RecBole .pth checkpoint")
     parser.add_argument(
         "--slices",
         type=Path,
-        default=Path("results/ml1m_cold_item_slices.json"),
-        help="Path to cold-item slice JSON",
+        default=Path("results/runs.xlsx"),
+        help="Path to cold-item slice workbook (.xlsx) or JSON",
     )
     parser.add_argument("--out", type=Path, default=Path("results/runs.csv"), help="Output CSV path")
     parser.add_argument("--combine", default="uniform", choices=["uniform", "last", "learned", "none"])
@@ -245,7 +254,6 @@ def main() -> None:
         epoch=args.epoch,
     )
     print(json.dumps({"meta": meta, "summary": summary}, indent=2))
-
 
 if __name__ == "__main__":
     main()

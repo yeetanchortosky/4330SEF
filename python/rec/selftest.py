@@ -8,7 +8,6 @@ import time
 from .data import DATA
 from .engine import create_session, default_config, evaluate, train_epoch
 
-
 def run(label: str, model: str, **extra) -> dict:
     cfg = {**default_config(), "model": model, "epochs": 12, **extra}
     session = create_session(DATA, cfg)
@@ -53,7 +52,6 @@ def run(label: str, model: str, **extra) -> dict:
         raise RuntimeError(f"{label} recall too low {metrics['all']['recall']}")
     return metrics
 
-
 def main() -> None:
     started = time.time()
     run("bpr", "bpr")
@@ -68,7 +66,6 @@ def main() -> None:
     print("ms", int((time.time() - started) * 1000))
     print("users", len(DATA["users"]), "items", len(DATA["items"]), "cold", cold)
     print("ok")
-
 
 if __name__ == "__main__":
     main()
